@@ -46,6 +46,11 @@ class Settings(BaseSettings):
     # Per TCP peer, before authentication. Cloud Run requests share a proxy address, so this is a service-wide flood guard.
     rate_limit_address_requests: int = Field(default=1200, ge=1, le=100000)
     rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
+    # Daily LLM caps (Korea Standard Time). 0 = that cap is not enforced.
+    llm_calls_per_account_per_day: int = Field(default=200, ge=0, le=100000)
+    llm_calls_per_org_per_day: int = Field(default=2000, ge=0, le=1000000)
+    llm_tokens_per_account_per_day: int = Field(default=0, ge=0)
+    llm_tokens_per_org_per_day: int = Field(default=0, ge=0)
     dev_seed: bool = False
     # Development + memory storage only: load locally extracted 검사 서류 (../extracted) as AI knowledge at startup.
     # Relative paths resolve from backend/. Extracted text is copyrighted and never leaves this machine.

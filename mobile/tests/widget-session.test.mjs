@@ -61,5 +61,5 @@ test("a delayed update from the previous session cannot overwrite a freshly refr
   // Then: only the clear and current-session refresh reach the home-screen widget.
   assert.equal(writes.length, 2);
   assert.equal(writes.at(-1).kind, "ready");
-  assert.equal(writes.at(-1).rows[0].name, "가상아동");
+  assert.equal(writes.at(-1).rows[0].name, "가");
 });

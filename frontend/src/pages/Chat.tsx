@@ -6,6 +6,7 @@ import remarkGfm from "remark-gfm";
 import { api } from "../lib/api";
 import { useChild } from "../lib/child";
 import { errText } from "../lib/hooks";
+import { ClaimList, evLabel, type Claim, type Draft } from "../components/DraftView";
 import { Badge, Button, Notice, Select, Textarea } from "../components/ui";
 
 type Source = { citation: string; document: string; page: number | string | null; test_code?: string | null; item_ids?: string[] };
@@ -330,14 +331,73 @@ function ChatMessage({ message }: { message: Msg }) {
   </article>;
 }
 
+const KIND_LABEL: Record<string, string> = {
+  treatment_plan: "치료계획", session_note: "회기기록", parent_guidance: "보호자 상담자료",
+  integrated_analysis: "통합 발달 분석", behavior_analysis: "행동 패턴 분석", activity_plan: "치료활동",
+  recording_summary: "녹음 기록", consultation_recording: "상담 녹음",
+};
+const SECTION_LABEL: Record<string, string> = {
+  goals: "오늘의 치료 목표", activities: "진행한 활동", child_responses: "아동의 주요 반응",
+  spontaneous_speech: "자발 발화 및 의사소통 특징", therapist_prompting: "치료사의 촉진과 피드백",
+  parent_communication: "보호자 상담 및 전달 사항", home_activities: "가정 연계 활동", next_plan: "다음 회기 계획",
+  record_overview: "기록 개요", age_and_record_dates: "생활연령 및 기록일", strengths: "강점 영역",
+  support_needs: "지원 필요 영역", shared_observations: "기록 간 공통 관찰", inconsistencies: "기록 간 불일치",
+  additional_assessment_needs: "추가 평가 필요 사항", candidate_treatment_goals: "치료목표 후보",
+  abc_patterns: "반복 패턴", tentative_function_hypotheses: "행동기능 잠정 가설", environmental_factors: "환경적 요인",
+  additional_observations_needed: "추가 관찰", replacement_communication_candidates: "대체 의사소통",
+  therapist_review_strategies: "지원전략 초안", purpose: "활동 목적", materials: "준비물", sequence: "진행 순서",
+  modeling_examples: "모델링 예시", response_elicitation: "반응 유도", difficulty_adjustments: "난이도 조절",
+  measurement: "수행 측정", parent_linkage: "보호자 연계", rationale: "근거 요약", text: "본문",
+  summary: "요약", session_summary: "회기 요약", parent_concerns: "보호자 우려", guidance_given: "안내한 내용",
+  follow_up: "후속 확인", transcript: "녹취",
+};
+const HIDDEN_KEYS = new Set(["session_id", "job_id", "llm_model", "transcript_edited", "chunks_failed", "duration_seconds", "kind"]);
+
+function asClaims(value: unknown): Claim[] {
+  if (typeof value === "string") return [{ text: value, evidence: [] }];
+  if (Array.isArray(value)) return value.map((item) => typeof item === "string" ? { text: item, evidence: [] } : item as Claim);
+  if (value && typeof value === "object" && "text" in (value as Claim)) return [value as Claim];
+  return [];
+}
+
+function ProposalBody({ payload }: { payload: Record<string, any> }) {
+  if (typeof payload.text === "string") return <p className="whitespace-pre-wrap text-sm text-slate-800">{payload.text}</p>;
+  if (Array.isArray(payload.goals)) {
+    return (
+      <div className="space-y-2 text-sm">
+        {payload.goals.map((g: any, i: number) => <p key={i}><b>{g.kind === "long" ? "장기" : "단기"}</b> {g.text}{g.measure ? ` · ${g.measure}` : ""}{g.criterion ? ` · ${g.criterion}` : ""}</p>)}
+        {payload.rationale && <p className="text-slate-600">{payload.rationale}</p>}
+      </div>
+    );
+  }
+  const sections = payload.sections && typeof payload.sections === "object" ? payload.sections : payload;
+  return (
+    <div className="space-y-2">
+      {Object.entries(sections).filter(([key]) => !HIDDEN_KEYS.has(key)).map(([key, value]) => {
+        const claims = asClaims(value);
+        if (!claims.length && typeof value !== "string") return null;
+        return (
+          <div key={key}>
+            <p className="text-[11px] font-semibold text-slate-500">{SECTION_LABEL[key] ?? key}</p>
+            {claims.length ? <ClaimList claims={claims} /> : <p className="whitespace-pre-wrap text-sm">{String(value)}</p>}
+          </div>
+        );
+      })}
+      {Array.isArray(payload.evidence) && payload.evidence.length > 0 && (
+        <div className="flex flex-wrap gap-1">{payload.evidence.map((e: any, i: number) => <span key={i} className="rounded-full bg-slate-200/70 px-2 py-0.5 text-[11px] text-slate-700">근거: {evLabel(e)}</span>)}</div>
+      )}
+    </div>
+  );
+}
+
 function Proposals({ childId }: { childId: string | null }) {
   const qc = useQueryClient();
-  const { data = [] } = useQuery({ queryKey: ["proposals", childId], queryFn: () => api<any[]>(`/proposals${childId ? `?child_id=${childId}` : ""}`) });
+  const { data = [] } = useQuery({ queryKey: ["proposals", childId], queryFn: () => api<Draft[]>(`/proposals${childId ? `?child_id=${childId}` : ""}`) });
   const done = () => { qc.invalidateQueries({ queryKey: ["proposals"] }); qc.invalidateQueries(); };
   const approve = useMutation({ mutationFn: (id: string) => api(`/proposals/${id}/approve`, { method: "POST" }), onSuccess: done });
   const reject = useMutation({ mutationFn: (id: string) => api(`/proposals/${id}/reject`, { method: "POST" }), onSuccess: done });
   const [edit, setEdit] = useState<Record<string, string>>({});
-  const save = useMutation({ mutationFn: ({ id, payload }: any) => api(`/proposals/${id}`, { method: "PUT", json: { payload } }), onSuccess: () => { setEdit({}); done(); } });
+  const save = useMutation({ mutationFn: ({ id, payload }: { id: string; payload: Record<string, unknown> }) => api(`/proposals/${id}`, { method: "PUT", json: { payload } }), onSuccess: () => { setEdit({}); done(); } });
   return (
     <section className="flex max-h-[32rem] min-h-[12rem] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm 2xl:h-full 2xl:max-h-none 2xl:min-h-0">
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
@@ -347,15 +407,17 @@ function Proposals({ childId }: { childId: string | null }) {
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
         {data.length === 0 && <p className="rounded-lg bg-slate-50 px-3 py-4 text-center text-sm text-slate-500">대기 중인 초안이 없습니다.</p>}
         {data.map((p) => {
-          const text = edit[p.id] ?? JSON.stringify(p.payload, null, 2);
-          let valid = true; try { JSON.parse(text); } catch { valid = false; }
+          const editable = typeof p.payload?.text === "string";
+          const text = edit[p.id] ?? (editable ? String(p.payload.text) : "");
           return (
             <article key={p.id} className="rounded-lg border border-amber-200 bg-amber-50/50 p-3">
-              <div className="mb-2 flex items-center justify-between"><Badge tone="amber">{p.kind}</Badge><span className="text-[11px] text-slate-500">미승인</span></div>
-              <Textarea className="min-h-32 font-mono text-xs" value={text} onChange={(e) => setEdit({ ...edit, [p.id]: e.target.value })} />
-              {!valid && <p className="text-xs text-red-600">JSON 형식 오류</p>}
+              <div className="mb-2 flex items-center justify-between"><Badge tone="amber">{KIND_LABEL[p.kind] ?? p.kind}</Badge><span className="text-[11px] text-slate-500">미승인</span></div>
+              {edit[p.id] !== undefined && editable
+                ? <Textarea className="min-h-32 text-sm" value={text} onChange={(e) => setEdit({ ...edit, [p.id]: e.target.value })} />
+                : <ProposalBody payload={p.payload ?? {}} />}
               <div className="mt-2 flex flex-wrap gap-2">
-                <Button disabled={!valid || edit[p.id] === undefined} variant="outline" onClick={() => save.mutate({ id: p.id, payload: JSON.parse(text) })}>수정 저장</Button>
+                {editable && edit[p.id] === undefined && <Button variant="outline" onClick={() => setEdit({ ...edit, [p.id]: String(p.payload.text) })}>내용 수정</Button>}
+                {edit[p.id] !== undefined && <Button variant="outline" onClick={() => save.mutate({ id: p.id, payload: { ...p.payload, text } })}>수정 저장</Button>}
                 <Button disabled={edit[p.id] !== undefined} onClick={() => approve.mutate(p.id)}>승인</Button>
                 <Button variant="ghost" onClick={() => reject.mutate(p.id)}>반려</Button>
               </div>

@@ -16,7 +16,7 @@ test("today's widget excludes other therapists, other dates, moved, cancelled an
   const rows = widgetClasses({ schedules, children: kids, date, therapist: "가상 교사" });
   // Then
   assert.deepEqual(rows.map(row => row.id), ["s7", "s1"]);
-  assert.deepEqual(rows.map(row => row.name), ["예시아동", "가상아동"]);
+  assert.deepEqual(rows.map(row => row.name), ["예", "가"]);
   assert.equal(JSON.stringify(rows).includes("child_id"), false);
 });
 
@@ -36,7 +36,7 @@ test("bad input and invalid intervals never reach the widget", () => {
   assert.equal(rows.length, 1);
 });
 
-test("widgets preserve complete display names, including single-character names, and handle blanks", () => {
+test("widgets show a minimized child label, including single-character names, and handle blanks", () => {
   const children = [
     { id: "c1", display_name: " 김가상 ", alias: "private alias", notes: "private note" },
     { id: "c2", display_name: "김" },
@@ -44,8 +44,9 @@ test("widgets preserve complete display names, including single-character names,
     { id: "c4", display_name: "   " },
   ];
   const rows = widgetClasses({ schedules: children.map((c, i) => ({ ...base, id: `s${i}`, child_id: c.id })), children, date, therapist: "가상 교사" });
-  assert.deepEqual(rows.map(row => row.name), ["김가상", "김", "가상 테스트 아동", "아동"]);
+  assert.deepEqual(rows.map(row => row.name), ["김", "김", "가테아", "아동"]);
   assert.equal(JSON.stringify(rows).includes("private"), false);
+  assert.equal(JSON.stringify(rows).includes("김가상"), false);
 });
 
 test("widget links preserve the date and encode the selected class identifier", () => {

@@ -113,7 +113,12 @@ def get_roster(p: Principal = Depends(current_principal), repo=Depends(get_repo)
     ensure_in_roster(repo, p.org_id, [c.get("therapist") for c in repo.list("children", p.org_id) if not c.get("archived")])
     members = repo.list("users", p.org_id)
     emails = {u["uid"]: u.get("email") for u in members}
-    rows = [{**t, "email": emails.get(t.get("uid"))} for t in roster(repo, p.org_id)]
+    rows = roster(repo, p.org_id)
+    if p.role == "admin":
+        rows = [{**t, "email": emails.get(t.get("uid"))} for t in rows]
+    else:
+        # Non-admins only need names (and whether an account is linked). Emails stay admin-only.
+        rows = [{k: v for k, v in t.items() if k != "email"} for t in rows]
     out = {"therapists": rows, "suggestions": _name_suggestions(repo, p.org_id) if not rows else []}
     if p.role == "admin":
         out["members"] = sorted(({"uid": u["uid"], "email": u.get("email"), "name": u.get("name"), "role": u.get("role")}

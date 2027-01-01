@@ -23,4 +23,4 @@ def documents(p: Principal = Depends(current_principal), repo=Depends(get_repo))
 
 @router.get("/search")
 def search(q: str, test_code: str | None = None, p: Principal = Depends(current_principal), repo=Depends(get_repo)):
-    return kn.search(repo, p.org_id, q, test_code)  # org-internal viewing only; snippets capped in service
+    return kn.search(repo, p.org_id, q, test_code, budget_uid=p.uid)  # org-internal viewing only; snippets capped in service

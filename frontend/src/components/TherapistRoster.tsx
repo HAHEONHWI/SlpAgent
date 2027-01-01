@@ -54,7 +54,7 @@ export default function TherapistRoster() {
                   <option value="">계정 연결 안 함</option>
                   {members.filter((m) => m.uid === r.uid || !taken.has(m.uid)).map((m) => <option key={m.uid} value={m.uid}>{label(m)}</option>)}
                 </Select></div>
-              ) : <span className="text-sm text-slate-500">{r.email ? r.email : "계정 없음"}</span>}
+              ) : <span className="text-sm text-slate-500">{r.uid ? "계정 연결됨" : "계정 없음"}</span>}
               {r.uid ? <Badge tone="green">계정 연결됨</Badge> : <Badge>계정 없음</Badge>}
               {isAdmin && <button className="rounded p-1.5 text-red-600 hover:bg-red-50" aria-label={`${r.name} 삭제`} onClick={() => set(rows.filter((_, j) => j !== i))}><Trash2 size={14} /></button>}
             </div>))}

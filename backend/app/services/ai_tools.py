@@ -156,7 +156,7 @@ class ToolRunner:
                 for v in self._rows("vocabulary_records") if not modality or v["modality"] == modality]
 
     def search_clinical_knowledge(self, query, test_code=None):
-        results = knowledge.search(self.repo, self.p.org_id, query, test_code or None)
+        results = knowledge.search(self.repo, self.p.org_id, query, test_code or None, budget_uid=self.p.uid)
         citations = [{**{key: value for key, value in result.items() if key != "text"}, "text": ""}
                      for result in results]
         return {"results": citations,

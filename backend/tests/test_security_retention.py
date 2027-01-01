@@ -55,6 +55,26 @@ def test_rate_limit_middleware_is_observable():
     assert response.status_code == 429 and int(response.headers["Retry-After"]) > 0
 
 
+def test_spoofed_forwarded_for_does_not_split_the_address_quota():
+    application = FastAPI()
+    application.add_middleware(RateLimitMiddleware, limit=1, window_seconds=30)
+
+    @application.get("/limited")
+    def limited():
+        return {"ok": True}
+
+    client = TestClient(application)
+    assert client.get("/limited", headers={"X-Forwarded-For": "1.1.1.1"}).status_code == 200
+    spoofed = client.get("/limited", headers={"X-Forwarded-For": "8.8.8.8"})
+    assert spoofed.status_code == 429
+
+
+def test_production_image_ignores_forwarded_headers():
+    docker = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text()
+    assert "--no-proxy-headers" in docker
+    assert "--forwarded-allow-ips" not in docker
+
+
 def test_audit_query_is_admin_only_and_org_scoped(client, repo):
     repo.create("audit_logs", "orgA", {"action": "create", "child_id": "a"})
     repo.create("audit_logs", "orgB", {"action": "create", "child_id": "b"})

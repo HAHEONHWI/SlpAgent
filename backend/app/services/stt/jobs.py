@@ -311,15 +311,23 @@ def summarize(d: Deps, org: str, job: dict) -> None:
     masked = pseudonymize_child_text(text, child, sensitive_values)
     if d.llm is None:
         return _fail(d, org, jid, "llm_not_configured", "OPENAI_API_KEY / OPENAI_MODEL 환경변수가 필요합니다")
+    from fastapi import HTTPException
+    from ..llm_budget import with_llm_budget
+    llm = with_llm_budget(d.llm, d.repo, org, job.get("created_by") or "system")
     try:
-        response = d.llm.responses.parse(model=d.settings.openai_model, instructions=SUMMARY_INSTRUCTIONS,
-                                         input=json.dumps({"transcript": masked}, ensure_ascii=False),
-                                         text_format=RecordingSummary, store=False)
+        response = llm.responses.parse(model=d.settings.openai_model, instructions=SUMMARY_INSTRUCTIONS,
+                                       input=json.dumps({"transcript": masked}, ensure_ascii=False),
+                                       text_format=RecordingSummary, store=False)
         parsed = response.output_parsed
         if parsed is None:
             raise ValueError("empty summary")
         sections = (parsed if isinstance(parsed, RecordingSummary) else RecordingSummary.model_validate(
             parsed if isinstance(parsed, dict) else parsed.model_dump())).model_dump()
+    except HTTPException as e:
+        if e.status_code == 429:
+            return _fail(d, org, jid, "llm_budget", str(e.detail))
+        log.warning("stt job %s summary failed: %s", jid, type(e).__name__)
+        return _fail(d, org, jid, "summary_failed", "요약을 만들지 못했습니다. 다시 시도해 주세요.")
     except Exception as e:  # keep the transcript; the therapist can retry the summary
         log.warning("stt job %s summary failed: %s", jid, type(e).__name__)
         return _fail(d, org, jid, "summary_failed", "요약을 만들지 못했습니다. 다시 시도해 주세요.")

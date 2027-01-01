@@ -7,12 +7,13 @@ import {
   reauthenticateWithCredential, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, updatePassword, type Auth, type User,
 } from "firebase/auth";
 import { FIREBASE } from "./config";
+import { securePersistence } from "./securePersistence";
 
-// Same Firebase project as the web app; the session survives app restarts through AsyncStorage.
+// Same Firebase project as the web app; the session survives app restarts in SecureStore.
 const fbAuth: Auth | null = (() => {
   if (!FIREBASE.apiKey) return null;
   if (getApps().length) return getAuth(getApp());
-  const a = initializeAuth(initializeApp(FIREBASE), { persistence: getReactNativePersistence(AsyncStorage) });
+  const a = initializeAuth(initializeApp(FIREBASE), { persistence: getReactNativePersistence(securePersistence) });
   a.languageCode = "ko"; // password-reset emails in Korean
   return a;
 })();

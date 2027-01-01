@@ -5,6 +5,7 @@ from ..auth import Principal, require_write
 from ..config import get_settings
 from ..deps import audit, child_or_404, get_repo
 from ..services import agent, analysis
+from ..services.llm_budget import with_llm_budget
 from ..services.privacy import organization_child_sensitive_values, sanitize_external_value
 
 
@@ -51,6 +52,7 @@ def integrated(child_id: str, p: Principal = Depends(require_write), repo=Depend
     context, refs = analysis.child_context(repo, p.org_id, child_id)
     if not (context["sessions"] or context["behavior_observations"] or context["vocabulary_records"]):
         raise HTTPException(422, "session, ABC or vocabulary records are required")
+    client = with_llm_budget(client, repo, p.org_id, p.uid)
     payload = _generate(client, analysis.IntegratedAnalysis,
                         "From session, ABC observation and vocabulary records, provide a record overview, chronological age and record dates, strengths, support needs, observations shared across records, discrepancies between records, needs for additional formal assessment, and candidate treatment goals. Do not state test scores or norms.",
                         context, refs)
@@ -63,6 +65,7 @@ def behavior_analysis(child_id: str, p: Principal = Depends(require_write), repo
     context, refs = analysis.child_context(repo, p.org_id, child_id)
     if not context["behavior_observations"]:
         raise HTTPException(422, "ABC observations are required")
+    client = with_llm_budget(client, repo, p.org_id, p.uid)
     payload = _generate(client, analysis.BehaviorAnalysis,
                         "Describe repeated ABC patterns, tentative function hypotheses, environmental factors, missing observations, replacement communication candidates, and therapist-review strategies. Label function hypotheses tentative.",
                         context, refs)
@@ -79,6 +82,7 @@ def generate_activity(child_id: str, body: ActivityRequest, p: Principal = Depen
     request_fields = set(request_data)
     context = {"child_alias": child["alias"], "activity_request": request_data}
     refs = {("user_request", None, field, None) for field in request_fields}
+    client = with_llm_budget(client, repo, p.org_id, p.uid)
     payload = _generate(client, analysis.ActivityPlan,
                         "Generate purpose, materials, ordered steps, modeling examples, response elicitation, difficulty adjustments, measurement method, and parent linkage. Keep requested time as supplied; do not calculate totals.",
                         context, refs, request_fields)

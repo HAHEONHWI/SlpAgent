@@ -1,9 +1,12 @@
 """AI output = draft in ai_analyses. Nothing reaches clinical collections without therapist approval."""
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ..auth import Principal, current_principal, require_write
 from ..deps import audit, child_scope, get_repo, in_scope, owned_or_404
 from ..repo.base import NotFound, now_iso
+from ..services.ai_tools import PlanDraft, SessionDraft, TextDraft
+from ..services.analysis import ActivityPlan, BehaviorAnalysis, IntegratedAnalysis
+from ..services.stt.jobs import RecordingSummary
 from .plans import create_plan_version
 
 router = APIRouter(prefix="/proposals", tags=["proposals"])
@@ -24,6 +27,83 @@ def _get(repo, p, pid):
 LINKS = ("session_id", "job_id")  # set (and checked against the child) when the draft was made; not editable
 
 
+class _Loose(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+
+class IntegratedPayload(IntegratedAnalysis, _Loose):
+    pass
+
+
+class BehaviorPayload(BehaviorAnalysis, _Loose):
+    pass
+
+
+class ActivityPayload(ActivityPlan, _Loose):
+    requested_time_minutes: int | None = Field(default=None, ge=1, le=180)
+
+
+class RecordingPayload(_Loose):
+    sections: RecordingSummary
+    kind: str | None = None
+    date: str | None = None
+    start: str | None = None
+    end: str | None = None
+    minutes: int | None = None
+    counselor: str | None = None
+    job_id: str | None = None
+    transcript_edited: bool | None = None
+    duration_seconds: float | None = None
+    chunks_failed: int | None = None
+    llm_model: str | None = None
+
+
+class ConsultationPayload(_Loose):
+    date: str | None = None
+    start: str | None = None
+    end: str | None = None
+    minutes: int | None = None
+    counselor: str | None = None
+    participants: str | list | None = None
+    topics: str | list | None = None
+    summary: str | None = None
+    session_summary: str | None = None
+    parent_concerns: str | None = None
+    guidance_given: str | None = None
+    home_activities: str | None = None
+    follow_up: str | None = None
+    transcript: str | None = None
+    duration_seconds: float | None = None
+
+
+PAYLOAD_MODELS = {
+    "treatment_plan": PlanDraft,
+    "session_note": SessionDraft,
+    "parent_guidance": TextDraft,
+    "integrated_analysis": IntegratedPayload,
+    "behavior_analysis": BehaviorPayload,
+    "activity_plan": ActivityPayload,
+    "recording_summary": RecordingPayload,
+    "consultation_recording": ConsultationPayload,
+}
+
+
+def validate_payload(kind: str, payload: dict) -> dict:
+    model = PAYLOAD_MODELS.get(kind)
+    if model is None:
+        raise HTTPException(422, "unknown proposal kind")
+    try:
+        parsed = model.model_validate(payload)
+    except ValidationError as error:
+        raise HTTPException(422, "초안 형식이 올바르지 않습니다") from error
+    data = parsed.model_dump(mode="json")
+    # Keep server-owned link fields even when the schema does not list them as required edits.
+    for key in LINKS:
+        if key in payload:
+            data[key] = payload[key]
+    return data
+
+
 @router.get("")
 def list_pending(child_id: str | None = None, p: Principal = Depends(current_principal), repo=Depends(get_repo)):
     rows = in_scope(repo.list("ai_analyses", p.org_id, status="draft"), child_scope(repo, p))
@@ -36,6 +116,7 @@ def edit(pid: str, body: EditIn, p: Principal = Depends(require_write), repo=Dep
     if pr["status"] != "draft":
         raise HTTPException(409)
     payload = {k: v for k, v in body.payload.items() if k not in LINKS} | {k: pr["payload"][k] for k in LINKS if k in pr["payload"]}
+    payload = validate_payload(pr["kind"], payload)
     return repo.update("ai_analyses", p.org_id, pid, {"payload": payload, "edited_by": p.uid})
 
 

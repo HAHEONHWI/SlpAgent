@@ -34,7 +34,7 @@ def _result(document: dict, score: float) -> dict:
 
 
 def search(repo, org_id: str, query: str, test_code: str | None = None, k: int = 5,
-           embedding_client=None, embedding_model: str | None = None) -> list[dict]:
+           embedding_client=None, embedding_model: str | None = None, budget_uid: str | None = None) -> list[dict]:
     settings = get_settings()
     model = settings.openai_embedding_model if embedding_model is None else embedding_model
     if not settings.openai_allow_reference_embedding_upload:
@@ -53,6 +53,9 @@ def search(repo, org_id: str, query: str, test_code: str | None = None, k: int =
 
     if model:
         client = embedding_client or _openai_client()
+        if budget_uid:
+            from .llm_budget import with_llm_budget
+            client = with_llm_budget(client, repo, org_id, budget_uid)
         query_embedding = _embedding(client, model, query)
         vector_scores = [(_cosine(query_embedding, d["embedding"]), d)
                          for d in documents if isinstance(d.get("embedding"), list)]
