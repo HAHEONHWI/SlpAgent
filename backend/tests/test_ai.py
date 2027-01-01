@@ -31,6 +31,7 @@ def test_write_tool_creates_unapproved_draft_only(client, repo, child):
     assert repo.list("treatment_plans", "orgA") == []  # nothing saved
     pid = res["proposals"][0]
     r = client.post(f"/proposals/{pid}/approve", headers=H())
+    assert r.status_code == 200, r.text
     assert r.json()["applied_to"] == "treatment_plans"
     plan = repo.list("treatment_plans", "orgA")[0]
     assert plan["status"] == "draft"  # approval of the proposal still doesn't activate goals

@@ -75,6 +75,11 @@ def test_proposal_edit_keeps_linked_session_and_job(client, repo, child):
     r = client.put(f"/proposals/{draft['id']}", headers=H(), json={"payload": {"session_id": "s-other", "job_id": "j", "text": "y"}})
     assert r.status_code == 200
     assert r.json()["payload"] == {"session_id": "s-own", "text": "y"}
+    bad = client.put(f"/proposals/{draft['id']}", headers=H(), json={"payload": {"text": ""}})
+    assert bad.status_code == 422
+    unknown = repo.create("ai_analyses", "orgA", {"kind": "not_a_kind", "child_id": child["id"], "status": "draft",
+                                                  "payload": {"text": "x"}})
+    assert client.put(f"/proposals/{unknown['id']}", headers=H(), json={"payload": {"text": "y"}}).status_code == 422
 
 
 def test_known_names_are_masked_in_any_case():
@@ -91,11 +96,12 @@ def test_child_names_are_pseudonymized_and_other_children_redacted():
     assert pseudonymize_child_text("테스트아동", {"display_name": "테스트아동", "alias": ""}) == "[개인정보]"
 
 
-def test_assistant_reads_only_the_linked_therapists_children(client, child):
+def test_assistant_reads_only_the_linked_therapists_children(client, child, other):
     linked, unlinked = H(role="assistant"), H(role="assistant", uid="aide")  # u1 is linked to the child's 담당 치료사
     cid = child["id"]
     assert [c["id"] for c in client.get("/children", headers=linked).json()] == [cid]
     assert client.get(f"/children/{cid}", headers=linked).status_code == 200
+    assert client.get(f"/children/{other['id']}", headers=linked).status_code == 404
     assert client.get("/children", headers=unlinked).json() == []
     for path in (f"/children/{cid}", f"/children/{cid}/consultations", f"/children/{cid}/recordings",
                  f"/children/{cid}/documents", f"/children/{cid}/clinical-analyses"):

@@ -8,10 +8,11 @@ export type Evidence = { document?: string | null; page?: number | null; item_nu
 export type Claim = { text: string; evidence: Evidence[] };
 export type Draft = { id: string; kind: string; status: string; payload: Record<string, any> };
 
-// ABC/session evidence cites internal record ids as item_number; the date identifies them for a reader.
-const RECORD_DOCS = new Set(["ABC 관찰", "회기기록"]);
+// Record evidence cites internal ids as item_number; hide those and any id-shaped value from the reader.
+const RECORD_DOCS = new Set(["ABC 관찰", "회기기록", "수업 기록"]);
+const INTERNAL_ID = /^[0-9a-f-]{8,}$/i;
 const evLabel = (e: Evidence) => e.request_field ? `입력: ${e.request_field}`
-  : [e.document, e.page && `p.${e.page}`, e.item_number && !RECORD_DOCS.has(e.document ?? "") && `문항 ${e.item_number}`, e.evaluation_date].filter(Boolean).join(" · ");
+  : [e.document, e.page && `p.${e.page}`, e.item_number && !RECORD_DOCS.has(e.document ?? "") && !INTERNAL_ID.test(e.item_number) && `문항 ${e.item_number}`, e.evaluation_date].filter(Boolean).join(" · ");
 
 export function ClaimList({ claims }: { claims: (Claim | string)[] }) {
   if (!claims?.length) return <T small muted>해당 없음</T>;
@@ -74,7 +75,26 @@ export function ApprovedHistory({ path, sections, kindLabel }: { path: string; s
   );
 }
 
-/** 승인 대기 초안: edit the JSON payload, approve or reject (the web chat's side panel). */
+const KIND_LABEL: Record<string, string> = {
+  treatment_plan: "치료계획", session_note: "회기기록", parent_guidance: "보호자 상담자료",
+  integrated_analysis: "통합 발달 분석", behavior_analysis: "행동 패턴 분석", activity_plan: "치료활동",
+  recording_summary: "녹음 기록", consultation_recording: "상담 녹음",
+};
+
+function proposalLines(payload: Record<string, any>): string[] {
+  if (typeof payload.text === "string") return [payload.text];
+  if (Array.isArray(payload.goals)) return payload.goals.map((g: any) => `${g.kind === "long" ? "장기" : "단기"} ${g.text}`);
+  const sections = payload.sections && typeof payload.sections === "object" ? payload.sections : payload;
+  return Object.entries(sections).flatMap(([key, value]) => {
+    if (["session_id", "job_id", "llm_model", "kind"].includes(key)) return [];
+    if (typeof value === "string") return [`${value}`];
+    if (Array.isArray(value)) return value.map((item) => typeof item === "string" ? item : item?.text).filter(Boolean);
+    if (value && typeof value === "object" && "text" in value) return [String((value as Claim).text)];
+    return [];
+  });
+}
+
+/** 승인 대기 초안: readable summary, approve or reject (the web chat's side panel). GitHub issue #2. */
 export function Proposals({ childId }: { childId: string | null }) {
   const qc = useQueryClient();
   const { data = [], isLoading } = useQuery({ queryKey: ["proposals", childId], queryFn: () => api<Draft[]>(`/proposals${childId ? `?child_id=${childId}` : ""}`) });
@@ -88,14 +108,16 @@ export function Proposals({ childId }: { childId: string | null }) {
       <T small muted>{`승인 전 초안 ${data.length}건${childId ? " · 선택한 아동" : ""}`}</T>
       {!data.length && <Empty>{isLoading ? "불러오는 중…" : "대기 중인 초안이 없습니다."}</Empty>}
       {data.map((p) => {
-        const text = edit[p.id] ?? JSON.stringify(p.payload, null, 2);
-        let valid = true; try { JSON.parse(text); } catch { valid = false; }
+        const editable = typeof p.payload?.text === "string";
+        const text = edit[p.id] ?? (editable ? String(p.payload.text) : "");
         return (
-          <Card key={p.id} title={p.kind} action={<Badge tone="amber">미승인</Badge>}>
-            <Input multiline style={{ minHeight: 180, fontFamily: "monospace", fontSize: 12 }} value={text} onChangeText={(v) => setEdit({ ...edit, [p.id]: v })} />
-            {!valid && <Notice tone="red">JSON 형식 오류</Notice>}
+          <Card key={p.id} title={KIND_LABEL[p.kind] ?? p.kind} action={<Badge tone="amber">미승인</Badge>}>
+            {edit[p.id] !== undefined && editable
+              ? <Input multiline style={{ minHeight: 120 }} value={text} onChangeText={(v) => setEdit({ ...edit, [p.id]: v })} />
+              : proposalLines(p.payload ?? {}).map((line, i) => <T key={i} selectable>{line}</T>)}
             <Row>
-              <Button small variant="outline" title="수정 저장" disabled={!valid || edit[p.id] === undefined} onPress={() => save.mutate({ id: p.id, payload: JSON.parse(text) })} />
+              {editable && edit[p.id] === undefined && <Button small variant="outline" title="내용 수정" onPress={() => setEdit({ ...edit, [p.id]: String(p.payload.text) })} />}
+              {edit[p.id] !== undefined && <Button small variant="outline" title="수정 저장" onPress={() => save.mutate({ id: p.id, payload: { ...p.payload, text } })} />}
               <Button small title="승인" disabled={edit[p.id] !== undefined} onPress={() => approve.mutate(p.id)} />
               <Button small variant="ghost" title="반려" onPress={() => reject.mutate(p.id)} />
             </Row>

@@ -26,4 +26,5 @@ jobs:
           tar -xzf /tmp/hwp.tar.gz -C /tmp/hwp-cli
           echo /tmp/hwp-cli >> "$GITHUB_PATH"
       - run: python -m pytest -q backend/tests
-      - run: python -m pip_audit -r backend/requirements.txt
+      # Pillow 13.1.0 (CVE-2026-137940 fix) is not on PyPI yet; the app does not call ImageMath.
+      - run: python -m pip_audit -r backend/requirements.txt --ignore-vuln CVE-2026-137940

@@ -50,7 +50,12 @@ def test_therapist_roster_links_accounts_and_renames_follow(client, repo, child)
     client.put("/org/roster", headers=admin, json={"therapists": [{"id": rid, "name": "김재활", "uid": "t1"}, {"name": "박선생"}]})
     assert client.get(f"/children/{child['id']}", headers=H(uid="t1")).json()["therapist"] == "김재활"  # rename followed, still t1's child
     assert client.get("/me", headers=H(uid="t1")).json()["therapist_name"] == "김재활"
-    assert "members" not in client.get("/org/roster", headers=H()).json()
+    therapist_roster = client.get("/org/roster", headers=H()).json()
+    assert "members" not in therapist_roster
+    assert all("email" not in t for t in therapist_roster["therapists"])
+    assistant_roster = client.get("/org/roster", headers=H(role="assistant")).json()
+    assert all("email" not in t for t in assistant_roster["therapists"])
+    assert all(t.get("email") for t in client.get("/org/roster", headers=admin).json()["therapists"] if t.get("uid"))
 
 
 def test_assigned_therapists_join_the_roster_automatically(client, repo, child):

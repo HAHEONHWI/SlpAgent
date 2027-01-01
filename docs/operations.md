@@ -198,7 +198,8 @@ OpenAI 전송 점검: 알려진 아동 이름·보호자 연락처·전화번호
 ## 운영 보안
 
 - 모든 업무 API 라우트는 `Principal` 인증 또는 제한된 서명 다운로드를 사용한다. org 경계는 Repo 조회에서 강제한다.
-- 속도 제한은 두 단계이며 모두 프로세스 메모리 기준이다. (1) 계정별: 토큰 검증 뒤 uid마다 `RATE_LIMIT_REQUESTS`(기본 120)/분. (2) TCP 연결 상대 주소별: 인증 전에 `RATE_LIMIT_ADDRESS_REQUESTS`(기본 1200)/분. `X-Forwarded-For`와 검증 전 `Authorization` 값은 키에 쓰지 않는다. Cloud Run에서 같은 프록시 주소로 들어오는 요청은 (2)의 버킷을 공유하므로 (2)는 서비스 전체 과부하 방지용이다. 인스턴스 사이에 상태가 공유되지 않으므로, 전체 서비스 한도는 Cloud Armor 등 앞단에서 설정한다.
+- 속도 제한은 두 단계이며 모두 프로세스 메모리 기준이다. (1) 계정별: 토큰 검증 뒤 uid마다 `RATE_LIMIT_REQUESTS`(기본 120)/분. (2) TCP 연결 상대 주소별: 인증 전에 `RATE_LIMIT_ADDRESS_REQUESTS`(기본 1200)/분. `X-Forwarded-For`와 검증 전 `Authorization` 값은 키에 쓰지 않는다. Cloud Run에서 같은 프록시 주소로 들어오는 요청은 (2)의 버킷을 공유하므로 (2)는 서비스 전체 과부하 방지용이다. 인스턴스 사이에 상태가 공유되지 않으므로, 전체 서비스 한도는 Cloud Armor 등 앞단에서 설정한다. 운영 이미지는 `uvicorn --no-proxy-headers`로 호출자가 보낸 `X-Forwarded-*`를 무시한다.
+- LLM 호출은 한국 시간 하루 기준으로 계정·기관 한도를 둔다. `LLM_CALLS_PER_ACCOUNT_PER_DAY`(기본 200), `LLM_CALLS_PER_ORG_PER_DAY`(기본 2000), `LLM_TOKENS_PER_ACCOUNT_PER_DAY`·`LLM_TOKENS_PER_ORG_PER_DAY`(기본 0, 제한 없음). 한도를 넘으면 429와 한국어 안내를 반환한다. 사용량은 Firestore `llm_usage`에 남긴다.
 - 감사로그 조회는 기관 `admin` 전용 `GET /admin/audit-logs`다.
 - GitHub Actions는 pytest와 `pip-audit`를 실행한다. dependency 취약점 해결은 승인된 버전 변경으로 진행한다.
 

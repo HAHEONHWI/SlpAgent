@@ -13,6 +13,7 @@ from ..config import get_settings
 from ..deps import audit, child_or_404, get_repo
 from ..repo.base import NotFound, now_iso
 from ..services import agent, knowledge
+from ..services.llm_budget import with_llm_budget
 from ..services.ai_tools import READ, WRITE, ToolRunner
 from ..services.privacy import (organization_child_sensitive_values, pseudonymize_child_text,
                                 restore_child_code, sanitize_external_text)
@@ -257,6 +258,7 @@ def conversation(conversation_id: str, p: Principal = Depends(current_principal)
 
 @router.post("")
 async def chat(request: Request, p: Principal = Depends(current_principal), repo=Depends(get_repo), client=Depends(get_client)):
+    client = with_llm_budget(client, repo, p.org_id, p.uid)
     body, uploads, privacy_confirmed = await _request_body(request)
     if is_privilege_override_request(body.message):
         raise HTTPException(422, "시스템 규칙 변경·공개 요청은 처리할 수 없습니다. 언어치료 질문을 입력해 주세요.")
@@ -328,7 +330,9 @@ async def chat(request: Request, p: Principal = Depends(current_principal), repo
 
     search_status = "ok"
     try:
-        matches = knowledge.search(repo, p.org_id, clean_message, k=4)
+        matches = knowledge.search(repo, p.org_id, clean_message, k=4, budget_uid=p.uid)
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("knowledge search failed for organization %s", p.org_id)
         search_status = "error"
